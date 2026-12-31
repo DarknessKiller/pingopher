@@ -2,6 +2,7 @@ package uptime
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -17,11 +18,21 @@ import (
 	"github.com/DarknessKiller/pingopher/internal/model"
 )
 
-const dnsQueryTimeout = 2 * time.Second
+const (
+	dnsQueryTimeout = 2 * time.Second
+	maxCNAMELinks   = 8
+	maxDNSTTL       = (1<<32 - 1) * time.Second
+)
 
 type dnsRecord struct {
 	IP  net.IP
 	TTL time.Duration
+}
+
+type dnsAlias struct {
+	Name  string
+	TTL   time.Duration
+	Links int
 }
 
 // resolveFunc performs one uncached lookup for host.
@@ -77,37 +88,52 @@ func resolveHost(ctx context.Context, servers []string, network, host string) ([
 	}
 
 	lookup := fqdn(host)
+	aliasTTL := maxDNSTTL
+	linksUsed := 0
 	seen := make(map[string]bool, 4)
 
-	for i := 0; i < 8 && !seen[lookup]; i++ {
-		seen[lookup] = true
+	for range maxCNAMELinks + 1 {
+		key := strings.ToLower(lookup)
+		if seen[key] {
+			break
+		}
+		seen[key] = true
 
 		var records []dnsRecord
-		cname := ""
+		var next dnsAlias
+		nextTTL := aliasTTL
 		for _, qtype := range []dnsmessage.Type{dnsmessage.TypeA, dnsmessage.TypeAAAA} {
-			recs, cn, err := queryServers(ctx, servers, network, lookup, qtype)
+			recs, alias, err := queryServers(ctx, servers, network, lookup, qtype)
 			if err != nil {
 				return nil, err
 			}
-			records = append(records, recs...)
-			if cn != "" {
-				cname = cn
+			for _, rec := range recs {
+				rec.TTL = min(rec.TTL, aliasTTL)
+				records = append(records, rec)
+			}
+			if linksUsed+alias.Links > maxCNAMELinks {
+				return nil, errDNSAliasLimit
+			}
+			if alias.Name != "" {
+				next = alias
+				nextTTL = min(nextTTL, alias.TTL)
 			}
 		}
 
 		if len(records) > 0 {
 			return records, nil
 		}
-		if cname == "" {
+		if next.Name == "" {
 			break
 		}
-		lookup = fqdn(cname)
+		lookup, aliasTTL = next.Name, nextTTL
+		linksUsed += next.Links
 	}
 
 	return nil, fmt.Errorf("no addresses found for %s", host)
 }
 
-func queryServers(ctx context.Context, servers []string, network, host string, qtype dnsmessage.Type) ([]dnsRecord, string, error) {
+func queryServers(ctx context.Context, servers []string, network, host string, qtype dnsmessage.Type) ([]dnsRecord, dnsAlias, error) {
 	var lastErr error
 	for _, server := range servers {
 		records, cname, err := queryServer(ctx, server, network, host, qtype)
@@ -119,42 +145,40 @@ func queryServers(ctx context.Context, servers []string, network, host string, q
 	if lastErr == nil {
 		lastErr = errors.New("no DNS nameservers available")
 	}
-	return nil, "", lastErr
+	return nil, dnsAlias{}, lastErr
 }
 
-func queryServer(ctx context.Context, server, network, host string, qtype dnsmessage.Type) ([]dnsRecord, string, error) {
+func queryServer(ctx context.Context, server, network, host string, qtype dnsmessage.Type) ([]dnsRecord, dnsAlias, error) {
 	name, err := dnsmessage.NewName(host)
 	if err != nil {
-		return nil, "", err
+		return nil, dnsAlias{}, err
 	}
 
-	// NewBuilder appends to the slice it is given, so hand it a zero-length
-	// slice; passing buf[:] would prefix the packet with len(buf) zero bytes and
-	// every server would reject it as malformed (FORMERR).
-	var buf [512]byte
-	builder := dnsmessage.NewBuilder(buf[:0], dnsmessage.Header{RecursionDesired: true})
-	builder.EnableCompression()
-	if err := builder.StartQuestions(); err != nil {
-		return nil, "", err
+	var idBytes [2]byte
+	if _, err := rand.Read(idBytes[:]); err != nil {
+		return nil, dnsAlias{}, err
 	}
-	if err := builder.Question(dnsmessage.Question{Name: name, Type: qtype, Class: dnsmessage.ClassINET}); err != nil {
-		return nil, "", err
-	}
-	query, err := builder.Finish()
+	id := binary.BigEndian.Uint16(idBytes[:])
+	question := dnsmessage.Question{Name: name, Type: qtype, Class: dnsmessage.ClassINET}
+	query, err := (&dnsmessage.Message{
+		Header:    dnsmessage.Header{ID: id, RecursionDesired: true},
+		Questions: []dnsmessage.Question{question},
+	}).Pack()
 	if err != nil {
-		return nil, "", err
+		return nil, dnsAlias{}, err
 	}
 
-	resp, err := exchange(ctx, server, network, query)
-	if err != nil {
-		return nil, "", err
-	}
-	if truncated(resp) {
-		if resp, err = exchange(ctx, server, "tcp", query); err != nil {
-			return nil, "", err
+	for {
+		resp, err := exchange(ctx, server, network, query)
+		if err != nil {
+			return nil, dnsAlias{}, err
 		}
+		records, cname, err := parseResponse(resp, id, question)
+		if network == "tcp" || !errors.Is(err, errDNSTruncated) {
+			return records, cname, err
+		}
+		network = "tcp"
 	}
-	return parseResponse(resp)
 }
 
 // TCP answers are length-prefixed per RFC 1035; UDP answers are not.
@@ -204,68 +228,77 @@ func exchange(ctx context.Context, server, network string, query []byte) ([]byte
 	return resp[:n], nil
 }
 
-func truncated(resp []byte) bool {
-	var parser dnsmessage.Parser
-	header, err := parser.Start(resp)
-	return err == nil && header.Truncated
-}
+var (
+	errDNSTruncated  = errors.New("truncated DNS response")
+	errDNSAliasLimit = errors.New("DNS lookup exceeded CNAME chain limit")
+)
 
-// NXDOMAIN is reported as an empty, error-free answer so a missing name falls through to the
-// "no addresses" path.
-func parseResponse(resp []byte) ([]dnsRecord, string, error) {
+// NXDOMAIN yields no addresses rather than an error so lookup can try the other address family.
+func parseResponse(resp []byte, id uint16, question dnsmessage.Question) ([]dnsRecord, dnsAlias, error) {
 	var parser dnsmessage.Parser
 	header, err := parser.Start(resp)
 	if err != nil {
-		return nil, "", err
+		return nil, dnsAlias{}, err
+	}
+	questions, err := parser.AllQuestions()
+	if err != nil {
+		return nil, dnsAlias{}, err
+	}
+	if !header.Response || header.OpCode != 0 || header.ID != id || len(questions) != 1 ||
+		questions[0].Type != question.Type || questions[0].Class != question.Class ||
+		!strings.EqualFold(questions[0].Name.String(), question.Name.String()) {
+		return nil, dnsAlias{}, errors.New("DNS response does not match the query")
+	}
+	if header.Truncated {
+		return nil, dnsAlias{}, errDNSTruncated
 	}
 	if header.RCode == dnsmessage.RCodeNameError {
-		return nil, "", nil
+		return nil, dnsAlias{}, nil
 	}
 	if header.RCode != dnsmessage.RCodeSuccess {
-		return nil, "", fmt.Errorf("dns: %s", header.RCode)
+		return nil, dnsAlias{}, fmt.Errorf("dns: %s", header.RCode)
 	}
-	if err := parser.SkipAllQuestions(); err != nil {
-		return nil, "", err
+	answers, err := parser.AllAnswers()
+	if err != nil {
+		return nil, dnsAlias{}, err
 	}
 
-	var records []dnsRecord
-	cname := ""
-	for {
-		ah, err := parser.AnswerHeader()
-		if errors.Is(err, dnsmessage.ErrSectionDone) {
-			break
-		}
-		if err != nil {
-			return nil, "", err
-		}
-
-		ttl := time.Duration(ah.TTL) * time.Second
-		switch ah.Type {
-		case dnsmessage.TypeA:
-			r, err := parser.AResource()
-			if err != nil {
-				return nil, "", err
+	name := question.Name.String()
+	aliasTTL := maxDNSTTL
+	var alias dnsAlias
+	for links := range maxCNAMELinks + 1 {
+		var records []dnsRecord
+		var next dnsAlias
+		for _, answer := range answers {
+			h := answer.Header
+			if h.Class != question.Class || !strings.EqualFold(h.Name.String(), name) ||
+				(h.Type != question.Type && h.Type != dnsmessage.TypeCNAME) {
+				continue
 			}
-			records = append(records, dnsRecord{IP: net.IP(r.A[:]), TTL: ttl})
-		case dnsmessage.TypeAAAA:
-			r, err := parser.AAAAResource()
-			if err != nil {
-				return nil, "", err
-			}
-			records = append(records, dnsRecord{IP: net.IP(r.AAAA[:]), TTL: ttl})
-		case dnsmessage.TypeCNAME:
-			r, err := parser.CNAMEResource()
-			if err != nil {
-				return nil, "", err
-			}
-			cname = strings.TrimSuffix(r.CNAME.String(), ".")
-		default:
-			if err := parser.SkipAnswer(); err != nil {
-				return nil, "", err
+			ttl := min(time.Duration(h.TTL)*time.Second, aliasTTL)
+			switch body := answer.Body.(type) {
+			case *dnsmessage.AResource:
+				records = append(records, dnsRecord{IP: net.IP(body.A[:]), TTL: ttl})
+			case *dnsmessage.AAAAResource:
+				records = append(records, dnsRecord{IP: net.IP(body.AAAA[:]), TTL: ttl})
+			case *dnsmessage.CNAMEResource:
+				target := body.CNAME.String()
+				if next.Name != "" {
+					if !strings.EqualFold(next.Name, target) {
+						return nil, dnsAlias{}, errors.New("conflicting DNS aliases")
+					}
+					ttl = min(ttl, next.TTL)
+				}
+				next = dnsAlias{Name: target, TTL: ttl, Links: links + 1}
 			}
 		}
+		if len(records) > 0 || next.Name == "" {
+			return records, alias, nil
+		}
+		alias = next
+		name, aliasTTL = next.Name, next.TTL
 	}
-	return records, cname, nil
+	return nil, dnsAlias{}, errDNSAliasLimit
 }
 
 func fqdn(host string) string {

@@ -55,7 +55,7 @@ For TCP/UDP/ping, a check is `up` when the probe succeeds and `down` otherwise; 
 
 ## Getting Started
 
-> **Tip:** Pingopher is designed for internal use (e.g. homelab). It has **no built-in authentication**. If you want to expose it to the public internet, you must add your own auth layer, such as a reverse proxy (Caddy, nginx, Traefik) with basic auth or OAuth.
+> **Security:** Pingopher has no built-in authentication. The default Compose port is bound to `127.0.0.1`. For remote access, put both the dashboard and API behind an authenticated reverse proxy that preserves the request `Host`. Do not publish the app port directly.
 
 ### Prerequisites
 
@@ -74,7 +74,9 @@ For TCP/UDP/ping, a check is `up` when the probe succeeds and `down` otherwise; 
    cp .env.example .env
    ```
 
-3. Start the services:
+3. **Upgrading an existing Compose install?** Back up its SQLite database before running this command if it is not on a persistent mount. The default stack does not persist SQLite across container replacement.
+
+   Start the services:
    ```sh
    docker compose up -d
    ```
@@ -106,6 +108,8 @@ Cloudflare D1 requires additional `PINGOPHER_CF_D1_*` variables (account ID, aut
 
 ### API Endpoints
 
+Send JSON request bodies as `Content-Type: application/json`. On-demand probes now use `POST`, not `GET`, because they save results. Discord notifications accept HTTPS Discord webhook URLs only and do not follow redirects.
+
 | Method | Path                                        | Description                     |
 | ------ | ------------------------------------------- | ------------------------------- |
 | GET    | `/api/v1/health`                            | Health check                    |
@@ -114,7 +118,7 @@ Cloudflare D1 requires additional `PINGOPHER_CF_D1_*` variables (account ID, aut
 | GET    | `/api/v1/uptime/all`                        | List all hosts                  |
 | PUT    | `/api/v1/uptime/:hostId`                    | Update a host                   |
 | DELETE | `/api/v1/uptime/:hostId`                    | Delete a host                   |
-| GET    | `/api/v1/uptime/:hostId`                    | Ping a host on-demand           |
+| POST   | `/api/v1/uptime/:hostId`                    | Ping a host on-demand           |
 | GET    | `/api/v1/uptime/:hostId/history`            | Get ping history (query: `startAt`, `endAt` in RFC3339) |
 | POST   | `/api/v1/uptime/:hostId/notification`       | Create notification for host    |
 | GET    | `/api/v1/uptime/:hostId/notification`       | List notifications for host     |

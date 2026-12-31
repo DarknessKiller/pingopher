@@ -2,7 +2,6 @@ package notification_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -12,16 +11,6 @@ import (
 	"github.com/DarknessKiller/pingopher/internal/service/notification"
 	"github.com/segmentio/ksuid"
 )
-
-type stubCache struct{}
-
-func (stubCache) Get(context.Context, string, interface{}) error { return errors.New("cache miss") }
-
-func (stubCache) Set(context.Context, string, interface{}, time.Duration) error { return nil }
-
-func (stubCache) Delete(context.Context, ...string) error { return nil }
-
-func (stubCache) InvalidateByPrefix(context.Context, string) error { return nil }
 
 type stubNotificationRepository struct {
 	repository.NotificationRepository
@@ -33,11 +22,21 @@ func (r *stubNotificationRepository) GetActiveNotificationsForHost(context.Conte
 	return nil, nil
 }
 
+func TestSystemAlertLoadsCurrentDestinations(t *testing.T) {
+	repo := &stubNotificationRepository{}
+	ns := notification.NewService(&config.Config{}, nil, repo, nil)
+	host := &model.Host{ID: ksuid.New(), HostURL: "example.test"}
+	ns.SendSystemErrorNotification(host, "Test", "Test")
+	if repo.activeCalls != 1 {
+		t.Errorf("got %d destination reads, want 1", repo.activeCalls)
+	}
+}
+
 func TestNotifyCooldown(t *testing.T) {
 	const cooldownSeconds = 1
 
 	repo := &stubNotificationRepository{}
-	ns := notification.NewService(&config.Config{NotificationCooldown: cooldownSeconds}, nil, repo, stubCache{})
+	ns := notification.NewService(&config.Config{NotificationCooldown: cooldownSeconds}, nil, repo, nil)
 
 	host := func(id ksuid.KSUID, status model.HostStatus) *model.Host {
 		return &model.Host{BaseModel: model.BaseModel{ID: id}, HostURL: "example.test", Status: status}

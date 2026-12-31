@@ -16,9 +16,7 @@ func Router(bs *bootstrap.Bootstrap) *gin.Engine {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	r := gin.Default()
-	r.NoRoute(func(c *gin.Context) {
-		c.Status(http.StatusOK)
-	})
+	r.HandleMethodNotAllowed = true
 	r.LoadHTMLFiles("./frontend/dist/index.html")
 	r.Static("/assets", "./frontend/dist/assets")
 
@@ -29,6 +27,12 @@ func Router(bs *bootstrap.Bootstrap) *gin.Engine {
 	r.GET("/", handler.Dashboard)
 
 	v1 := r.Group("/api/v1")
+	origins := http.NewCrossOriginProtection()
+	v1.Use(func(ctx *gin.Context) {
+		if err := origins.Check(ctx.Request); err != nil {
+			ctx.AbortWithStatusJSON(http.StatusForbidden, gin.H{"status": "error", "message": "cross-origin request denied"})
+		}
+	})
 	{
 		v1.GET("/health", handler.Health)
 		v1.POST("/migration", handler.Migration)
@@ -41,7 +45,7 @@ func Router(bs *bootstrap.Bootstrap) *gin.Engine {
 			{
 				hostGroup.PUT("", uptimeHandler.UpdateHost)
 				hostGroup.DELETE("", uptimeHandler.DeleteHostAndNotifications)
-				hostGroup.GET("", uptimeHandler.PingHost)
+				hostGroup.POST("", uptimeHandler.PingHost)
 				hostGroup.GET("/history", uptimeHandler.GetHistory)
 
 				notification := hostGroup.Group("/notification")

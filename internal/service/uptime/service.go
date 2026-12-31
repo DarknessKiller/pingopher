@@ -142,14 +142,9 @@ func (s *Service) PingHost(ctx context.Context, hostID string) (prevStatus model
 		defer cancel()
 	}
 
-	cacheKey := "pingopher_host:" + hostID
-	if err := s.cache.Get(ctx, cacheKey, &host); err != nil {
-		host, err = s.repository.Host().GetByID(ctx, hostID)
-		if err != nil {
-			return "", nil, nil, err
-		}
-
-		cache.Remember(ctx, s.cache, cacheKey, host, 24*time.Hour)
+	host, err = s.GetHostByID(ctx, hostID)
+	if err != nil {
+		return "", nil, nil, err
 	}
 
 	var (
@@ -227,7 +222,7 @@ func (s *Service) PingHost(ctx context.Context, hostID string) (prevStatus model
 	defer cancelWrite()
 
 	if prevStatus != host.Status {
-		cache.Remember(writeCtx, s.cache, cacheKey, host, 24*time.Hour)
+		cache.Remember(writeCtx, s.cache, "pingopher_host:"+hostID, host, 24*time.Hour)
 		cache.Forget(writeCtx, s.cache, "pingopher_hosts:all")
 	}
 

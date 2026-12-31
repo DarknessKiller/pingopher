@@ -76,10 +76,15 @@ const HostDetail: React.FC<HostDetailProps> = ({ host }) => {
         label: { formatter: (v) => `${v} ms` },
       },
       tooltip: {
-        formatter: (datum: Datum) => ({
-          name: String(datum.dns),
-          value: datum.latencyValue !== null ? `${datum.latencyValue} ms` : "-",
-        }),
+        formatter: (datum: Datum) => {
+          // G2Plot interpolates the name into HTML rather than rendering it as text.
+          const label = document.createElement("span");
+          label.textContent = String(datum.dns);
+          return {
+            name: label.innerHTML,
+            value: datum.latencyValue !== null ? `${datum.latencyValue} ms` : "-",
+          };
+        },
       },
       legend: { position: "top" },
       smooth: true,

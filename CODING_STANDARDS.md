@@ -19,7 +19,7 @@ One direction: `app → router → handler → service → repository → model`
 
 **Files:** `internal/util/errors.go`, `internal/handler/**`
 
-Every failure leaves through `util.HandleError(ctx, err)` followed by `return`. It is the single mapper: `dto.ValidationError` → 400 with its message, `io.EOF` → no response, anything else → logged plus a generic 500. A second mapping drifts; `err.Error()` in a 500 body leaks internals.
+Every handler failure leaves through `util.HandleError(ctx, err)` followed by `return`. It is the single mapper: `dto.ValidationError` (including missing, empty, or invalid JSON) → 400 with a client-safe message, `dto.ErrUnsupportedMediaType` → 415, anything else → logged plus a generic 500. A second mapping drifts; `err.Error()` in a 500 body leaks internals.
 
 Statuses are `http.Status*` constants. `internal/handler/uptime/handler.go` and `internal/handler/health.go` still carry bare `200`/`201`; new and touched lines use the constants, as `internal/handler/notification/handler.go:34` does.
 
@@ -33,9 +33,9 @@ A request-scoped goroutine detaches with `context.WithoutCancel(ctx)` and sets i
 
 Every request and response crosses the boundary as a DTO; `model` types never appear in JSON.
 
-- `<Verb><Noun>Request` carries both `json:` and `binding:` tags, plus `Validate() error` when a rule spans fields. `Validate` returns `ValidationError{MissingFields: []string{"Field"}}`, the type `util.HandleError` turns into a 400.
+- `<Verb><Noun>Request` carries both `json:` and `binding:` tags, plus `Validate() error` when a rule spans fields. `Validate` returns `ValidationError` with missing fields or a client-safe message; `util.HandleError` turns it into a 400.
 - The request reaches `model` through `ToModel()`; the way back is a free function per shape: `ToHost`, `ToAllHosts`, `ToHistories`. Allocation is `make([]T, len(in))` with an index loop, matching the others.
-- Entry is `dto.BindAndMap[dto.SomeRequest](ctx)`, which binds, collects missing fields, and runs `Validate` in one step. A handler that calls `ctx.ShouldBindJSON` skips the validation the DTO already declared.
+- Entry is `dto.BindAndMap[dto.SomeRequest](ctx)`, which checks the media type, decodes one complete JSON document, checks binding tags, and runs `Validate`. A direct `ctx.ShouldBindJSON` skips these boundary checks.
 - Nested request types stay unexported (`tlsRequest`, `dnsRequest`) behind unexported `mapTLS` / `mapDNS`, so the wire shape never escapes `dto`.
 
 **Canonical:** `internal/dto/host.go`.

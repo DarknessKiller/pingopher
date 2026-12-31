@@ -13,12 +13,20 @@ type CreateNotificationRequest struct {
 	Active bool   `json:"active" binding:"required"`
 
 	DiscordUsername      string `json:"discordUsername,omitempty"`
-	DiscordWebhookURL    string `json:"discordWebhookUrl,omitempty" binding:"omitempty,url"`
+	DiscordWebhookURL    string `json:"discordWebhookUrl" binding:"required"`
 	DiscordPrefixMessage string `json:"discordPrefixMessage,omitempty"`
 	DiscordDisableURL    bool   `json:"discordDisableUrl,omitempty"`
 	DiscordChannelType   string `json:"discordChannelType,omitempty" binding:"omitempty,oneof=postToThread createNewForumPost"`
 	DiscordThreadID      string `json:"discordThreadId,omitempty" binding:"omitempty"`
 	DiscordPostName      string `json:"discordPostName,omitempty" binding:"omitempty,max=100"`
+}
+
+func (r CreateNotificationRequest) Validate() error {
+	_, err := model.ParseDiscordWebhookURL(r.DiscordWebhookURL)
+	if err != nil {
+		return ValidationError{Message: err.Error()}
+	}
+	return nil
 }
 
 func (r CreateNotificationRequest) ToModel() *model.Notification {
@@ -64,10 +72,10 @@ type Notification struct {
 }
 
 func maskWebhookURL(url string) string {
-	if len(url) < 20 {
-		return "***"
+	if url == "" {
+		return ""
 	}
-	return url[:8] + "***" + url[len(url)-8:]
+	return "***"
 }
 
 func ToNotification(n *model.Notification) *Notification {
@@ -104,12 +112,23 @@ type UpdateNotificationRequest struct {
 	Active bool   `json:"active" binding:"omitempty"`
 
 	DiscordUsername      string `json:"discordUsername" binding:"omitempty"`
-	DiscordWebhookURL    string `json:"discordWebhookUrl" binding:"omitempty,url"`
+	DiscordWebhookURL    string `json:"discordWebhookUrl" binding:"omitempty"`
 	DiscordPrefixMessage string `json:"discordPrefixMessage" binding:"omitempty"`
 	DiscordDisableURL    bool   `json:"discordDisableUrl" binding:"omitempty"`
 	DiscordChannelType   string `json:"discordChannelType" binding:"omitempty,oneof=postToThread createNewForumPost"`
 	DiscordThreadID      string `json:"discordThreadId" binding:"omitempty"`
 	DiscordPostName      string `json:"discordPostName" binding:"omitempty,max=100"`
+}
+
+func (r UpdateNotificationRequest) Validate() error {
+	if r.DiscordWebhookURL == "" {
+		return nil
+	}
+	_, err := model.ParseDiscordWebhookURL(r.DiscordWebhookURL)
+	if err != nil {
+		return ValidationError{Message: err.Error()}
+	}
+	return nil
 }
 
 func (r UpdateNotificationRequest) ToModel() *model.Notification {

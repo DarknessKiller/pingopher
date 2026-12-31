@@ -3,15 +3,22 @@ package util
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"time"
 )
 
 const maxWebhookRetries = 3
 
-func SendJSONWebhook(webhookURL string, payload interface{}) error {
+var webhookClient = &http.Client{
+	Timeout: 10 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
+func SendJSONWebhook(webhookURL string, payload any) error {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("failed to marshal payload: %w", err)
@@ -20,23 +27,23 @@ func SendJSONWebhook(webhookURL string, payload interface{}) error {
 	var lastErr error
 	for attempt := range maxWebhookRetries + 1 {
 		if attempt > 0 {
-			backoff := time.Duration(math.Pow(2, float64(attempt))) * time.Second
-			time.Sleep(backoff)
+			time.Sleep(time.Second << attempt)
 		}
 
-		resp, err := http.Post(webhookURL, "application/json", bytes.NewBuffer(data))
+		resp, err := webhookClient.Post(webhookURL, "application/json", bytes.NewReader(data))
 		if err != nil {
-			lastErr = fmt.Errorf("failed to send POST request: %w", err)
+			// net/http transport errors may contain the webhook token in the URL.
+			lastErr = errors.New("webhook transport failed")
 			continue
 		}
-
+		resp.Body.Close()
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+			return fmt.Errorf("webhook redirects are not allowed (HTTP %d)", resp.StatusCode)
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			lastErr = fmt.Errorf("webhook returned status code: %d", resp.StatusCode)
-			resp.Body.Close()
 			continue
 		}
-
-		resp.Body.Close()
 		return nil
 	}
 

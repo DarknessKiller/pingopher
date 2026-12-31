@@ -139,12 +139,11 @@ func (d DiscordNotification) Send(host *model.Host, histories []*model.History) 
 		payload.ThreadName = d.PostName
 	}
 
-	url := d.WebhookURL
-	if d.ChannelType == "postToThread" && d.ThreadID != "" {
-		url = addQueryParam(url, "thread_id", d.ThreadID)
+	threadID := ""
+	if d.ChannelType == "postToThread" {
+		threadID = d.ThreadID
 	}
-
-	return util.SendJSONWebhook(url, payload)
+	return sendWebhook(d.WebhookURL, threadID, payload)
 }
 
 func getUsername(custom string) string {
@@ -154,11 +153,17 @@ func getUsername(custom string) string {
 	return "Pingopher"
 }
 
-func addQueryParam(url, key, value string) string {
-	if strings.Contains(url, "?") {
-		return url + "&" + key + "=" + value
+func sendWebhook(rawURL, threadID string, payload discordPayload) error {
+	u, err := model.ParseDiscordWebhookURL(rawURL)
+	if err != nil {
+		return err
 	}
-	return url + "?" + key + "=" + value
+	if threadID != "" {
+		query := u.Query()
+		query.Set("thread_id", threadID)
+		u.RawQuery = query.Encode()
+	}
+	return util.SendJSONWebhook(u.String(), payload)
 }
 
 func SendSystemErrorWebhook(webhookURL, title, errorMessage string) error {
@@ -176,5 +181,5 @@ func SendSystemErrorWebhook(webhookURL, title, errorMessage string) error {
 		Embeds:   []discordEmbed{embed},
 	}
 
-	return util.SendJSONWebhook(webhookURL, payload)
+	return sendWebhook(webhookURL, "", payload)
 }
