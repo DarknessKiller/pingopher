@@ -1,9 +1,7 @@
 package dto
 
 import (
-	jsonv1 "encoding/json"
-	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -47,14 +45,14 @@ func BindAndMap[D ToModel[M], M any](ctx *gin.Context) (*M, error) {
 	if ctx.Request.Body == nil {
 		return nil, ValidationError{Message: "JSON request body is required"}
 	}
-	decoder := jsontext.NewDecoder(ctx.Request.Body, jsonv1.DefaultOptionsV1())
-	if err := jsonv2.UnmarshalDecode(decoder, &dto); err != nil {
+	decoder := json.NewDecoder(ctx.Request.Body)
+	if err := decoder.Decode(&dto); err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil, ValidationError{Message: "JSON request body is required"}
 		}
 		return nil, ValidationError{Message: "invalid JSON request"}
 	}
-	if _, err := decoder.ReadToken(); !errors.Is(err, io.EOF) {
+	if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
 		return nil, ValidationError{Message: "invalid JSON request"}
 	}
 	if err := binding.Validator.ValidateStruct(&dto); err != nil {
