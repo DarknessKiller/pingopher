@@ -47,7 +47,7 @@ func (ns *NotificationService) CreateNotification(ctx context.Context, hostId st
 	notification.HostID = host.ID
 	err := ns.repository.Notification().Create(ctx, notification)
 	if err == nil {
-		cache.Forget(ctx, ns.cache, "pingopher_notifications:"+hostId, "pingopher_active_notifications:"+hostId)
+		cache.Forget(ctx, ns.cache, "pingopher_notifications:"+hostId)
 	}
 	return err
 }
@@ -97,7 +97,7 @@ func (ns *NotificationService) UpdateNotification(ctx context.Context, hostId, n
 
 	err = ns.repository.Notification().Update(ctx, notificationId, notification)
 	if err == nil {
-		cache.Forget(ctx, ns.cache, "pingopher_notifications:"+hostId, "pingopher_active_notifications:"+hostId)
+		cache.Forget(ctx, ns.cache, "pingopher_notifications:"+hostId)
 	}
 	return err
 }
@@ -123,16 +123,10 @@ func (ns *NotificationService) SendNotification(host *model.Host, histories []*m
 		return
 	}
 
-	cacheKey := "pingopher_active_notifications:" + host.ID.String()
-	var notifications []model.Notification
-	if err := ns.cache.Get(ctx, cacheKey, &notifications); err != nil {
-		notifications, err = ns.repository.Notification().GetActiveNotificationsForHost(ctx, host.ID.String())
-		if err != nil {
-			log.Printf("[%s] failed to load notifications: %v", host.HostURL, err)
-			return
-		}
-
-		cache.Remember(ctx, ns.cache, cacheKey, notifications, 24*time.Hour)
+	notifications, err := ns.repository.Notification().GetActiveNotificationsForHost(ctx, host.ID.String())
+	if err != nil {
+		log.Printf("[%s] failed to load notifications: %v", host.HostURL, err)
+		return
 	}
 
 	for _, n := range notifications {
@@ -149,7 +143,7 @@ func (ns *NotificationService) SendNotification(host *model.Host, histories []*m
 func (ns *NotificationService) DeleteNotifications(ctx context.Context, hostId string) error {
 	err := ns.repository.Notification().DeleteNotifications(ctx, hostId)
 	if err == nil {
-		cache.Forget(ctx, ns.cache, "pingopher_notifications:"+hostId, "pingopher_active_notifications:"+hostId)
+		cache.Forget(ctx, ns.cache, "pingopher_notifications:"+hostId)
 	}
 	return err
 }
@@ -175,16 +169,10 @@ func (ns *NotificationService) sendOne(n *model.Notification, host *model.Host, 
 
 func (ns *NotificationService) SendSystemErrorNotification(host *model.Host, title, errorMessage string) {
 	ctx := context.Background()
-	cacheKey := "pingopher_active_notifications:" + host.ID.String()
-	var notifications []model.Notification
-	if err := ns.cache.Get(ctx, cacheKey, &notifications); err != nil {
-		notifications, err = ns.repository.Notification().GetActiveNotificationsForHost(ctx, host.ID.String())
-		if err != nil {
-			log.Printf("[%s] failed to load notifications for system error: %v", host.HostURL, err)
-			return
-		}
-
-		cache.Remember(ctx, ns.cache, cacheKey, notifications, 24*time.Hour)
+	notifications, err := ns.repository.Notification().GetActiveNotificationsForHost(ctx, host.ID.String())
+	if err != nil {
+		log.Printf("[%s] failed to load notifications for system error: %v", host.HostURL, err)
+		return
 	}
 
 	for _, n := range notifications {

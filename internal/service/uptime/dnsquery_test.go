@@ -1,9 +1,9 @@
 package uptime_test
 
 import (
-	"context"
 	"net"
 	"testing"
+	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 
@@ -44,10 +44,21 @@ func TestQueryServerPacketIsWellFormed(t *testing.T) {
 			resp.RCode = dnsmessage.RCodeFormatError
 		} else {
 			resp.Questions = []dnsmessage.Question{questions[0]}
-			resp.Answers = []dnsmessage.Resource{{
-				Header: dnsmessage.ResourceHeader{Name: name, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET, TTL: 60},
-				Body:   &dnsmessage.AResource{A: [4]byte{192, 0, 2, 1}},
-			}}
+			alias := dnsmessage.MustNewName("alias.example.com.")
+			resp.Answers = []dnsmessage.Resource{
+				{
+					Header: dnsmessage.ResourceHeader{Name: alias, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET, TTL: 60},
+					Body:   &dnsmessage.AResource{A: [4]byte{192, 0, 2, 1}},
+				},
+				{
+					Header: dnsmessage.ResourceHeader{Name: name, Type: dnsmessage.TypeCNAME, Class: dnsmessage.ClassINET, TTL: 15},
+					Body:   &dnsmessage.CNAMEResource{CNAME: alias},
+				},
+				{
+					Header: dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName("other.example.com."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET, TTL: 60},
+					Body:   &dnsmessage.AResource{A: [4]byte{192, 0, 2, 2}},
+				},
+			}
 		}
 		packed, err := resp.Pack()
 		if err != nil {
@@ -58,11 +69,11 @@ func TestQueryServerPacketIsWellFormed(t *testing.T) {
 		}
 	}()
 
-	records, _, err := uptime.QueryServer(context.Background(), conn.LocalAddr().String(), "udp", "example.com.", dnsmessage.TypeA)
+	records, _, err := uptime.QueryServer(t.Context(), conn.LocalAddr().String(), "udp", "example.com.", dnsmessage.TypeA)
 	if err != nil {
 		t.Fatalf("queryServer: %v", err)
 	}
-	if len(records) != 1 || !records[0].IP.Equal(net.ParseIP("192.0.2.1")) {
-		t.Fatalf("unexpected records: %+v", records)
+	if len(records) != 1 || !records[0].IP.Equal(net.ParseIP("192.0.2.1")) || records[0].TTL != 15*time.Second {
+		t.Fatalf("got %+v, want 192.0.2.1 with a 15s TTL", records)
 	}
 }

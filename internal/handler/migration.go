@@ -1,22 +1,24 @@
 package handler
 
 import (
+	"net/http"
+
 	"github.com/DarknessKiller/pingopher/internal/model"
+	"github.com/DarknessKiller/pingopher/internal/util"
 	"github.com/gin-gonic/gin"
 )
 
-var migrations = []interface{}{
+var migrations = []any{
 	&model.Host{},
 	&model.History{},
 	&model.Notification{},
 }
 
 func (h *Handler) Migration(ctx *gin.Context) {
-
 	if err := h.db.AutoMigrate(migrations...); err != nil {
-		ctx.JSON(500, gin.H{"status": "error", "message": err.Error()})
+		util.HandleError(ctx, err)
 		return
 	}
 
-	ctx.JSON(200, gin.H{"status": "ok", "message": "database migrated"})
+	ctx.JSON(http.StatusOK, gin.H{"status": "ok", "message": "database migrated"})
 }

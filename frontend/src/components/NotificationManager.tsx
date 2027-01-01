@@ -91,7 +91,6 @@ const NotificationManager: React.FC<NotificationManagerProps> = ({ host }) => {
       name: record.name,
       type: record.type,
       active: record.active,
-      discordWebhookUrl: record.discordWebhookUrl,
       discordUsername: record.discordUsername,
       discordPrefixMessage: record.discordPrefixMessage,
     });
@@ -225,7 +224,8 @@ const NotificationManager: React.FC<NotificationManagerProps> = ({ host }) => {
                 <input
                   className="form-input"
                   type="url"
-                  required
+                  required={!editingNotification}
+                  placeholder={editingNotification ? "Leave blank to keep the current webhook" : undefined}
                   value={form.discordWebhookUrl ?? ""}
                   onChange={(e) => setField("discordWebhookUrl", e.target.value)}
                 />

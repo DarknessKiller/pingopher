@@ -2,10 +2,34 @@ package model
 
 import (
 	"database/sql"
+	"errors"
+	"net/url"
+	"regexp"
+	"strings"
 
 	"github.com/segmentio/ksuid"
 	"gorm.io/gorm"
 )
+
+var discordWebhookPath = regexp.MustCompile(`^/api(?:/v[0-9]+)?/webhooks/[0-9]+/[A-Za-z0-9_-]+$`)
+
+// ParseDiscordWebhookURL validates the Discord delivery destination without exposing the token on error.
+func ParseDiscordWebhookURL(raw string) (*url.URL, error) {
+	invalid := errors.New("discordWebhookUrl must be an HTTPS Discord webhook URL")
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || !discordWebhookPath.MatchString(u.EscapedPath()) {
+		return nil, invalid
+	}
+	if port := u.Port(); port != "" && port != "443" {
+		return nil, invalid
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com":
+		return u, nil
+	default:
+		return nil, invalid
+	}
+}
 
 type NotificationType string
 

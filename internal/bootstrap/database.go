@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/DarknessKiller/pingopher/internal/config"
 	"github.com/DarknessKiller/pingopher/internal/model"
@@ -12,6 +13,12 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
+
+var databaseLogger = logger.New(log.Default(), logger.Config{
+	SlowThreshold:        200 * time.Millisecond,
+	LogLevel:             logger.Warn,
+	ParameterizedQueries: true,
+})
 
 func InitiateDatabase(cfg *config.Config) *gorm.DB {
 	var db *gorm.DB
@@ -42,7 +49,7 @@ func InitiateDatabase(cfg *config.Config) *gorm.DB {
 
 func InitiateSQLiteDatabase(cfg *config.Config) *gorm.DB {
 
-	db, err := gorm.Open(sqlite.Open(sqliteDSN(cfg.SQLitePath)), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(sqliteDSN(cfg.SQLitePath)), &gorm.Config{Logger: databaseLogger})
 	if err != nil {
 		log.Fatal("Failed to connect to SQLite:", err)
 	}
@@ -57,7 +64,7 @@ func InitiateD1Database(cfg *config.Config) *gorm.DB {
 		cfg.CloudflareD1.AuthToken,
 		cfg.CloudflareD1.DatabaseString)
 
-	gormDB, err := gorm.Open(gormd1.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	gormDB, err := gorm.Open(gormd1.Open(dsn), &gorm.Config{Logger: databaseLogger.LogMode(logger.Silent)})
 	if err != nil {
 		log.Fatal("Failed to initialize GORM with D1:", err)
 	}

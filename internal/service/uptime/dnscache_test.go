@@ -121,15 +121,23 @@ func TestParseResponseReadsAddressesAndTTL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	records, cname, err := uptime.ParseResponse(packed)
+	records, cname, err := uptime.ParseResponse(packed, msg.ID, msg.Questions[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cname != "" {
-		t.Fatalf("unexpected cname %q", cname)
+	if cname.Name != "" {
+		t.Fatalf("got CNAME %q, want no alias", cname.Name)
 	}
 	if len(records) != 1 || !records[0].IP.Equal(net.ParseIP("192.0.2.1")) || records[0].TTL != 300*time.Second {
-		t.Fatalf("unexpected records: %+v", records)
+		t.Fatalf("got %+v, want 192.0.2.1 with a 300s TTL", records)
+	}
+	if _, _, err := uptime.ParseResponse(packed, msg.ID+1, msg.Questions[0]); err == nil {
+		t.Error("got no error for mismatched response ID, want rejection")
+	}
+	other := msg.Questions[0]
+	other.Type = dnsmessage.TypeAAAA
+	if _, _, err := uptime.ParseResponse(packed, msg.ID, other); err == nil {
+		t.Error("got no error for mismatched question type, want rejection")
 	}
 }
 
@@ -153,12 +161,12 @@ func TestParseResponseFollowsCNAME(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	records, cname, err := uptime.ParseResponse(packed)
+	records, cname, err := uptime.ParseResponse(packed, msg.ID, msg.Questions[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cname != "example.com" {
-		t.Fatalf("expected cname example.com, got %q", cname)
+	if cname.Name != "example.com." || cname.TTL != time.Minute {
+		t.Fatalf("got CNAME %+v, want example.com. with a 60s TTL", cname)
 	}
 	if len(records) != 0 {
 		t.Fatalf("expected no addresses alongside a CNAME, got %+v", records)
