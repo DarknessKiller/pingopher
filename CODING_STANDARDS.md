@@ -62,6 +62,14 @@ Every request and response crosses the boundary as a DTO; `model` types never ap
 
 **Canonical:** `internal/model/host.go`.
 
+## Go bitwise ban
+
+**Files:** `**/*.go`
+
+New and changed Go lines must not use bitwise operators (`&`, `|`, `^`, `&^`, `<<`, `>>`). Use named constants for limits and masks, direct comparisons or `slices.Contains` for membership, and ordinary arithmetic for scaling. Address-of, type-set unions, strings, and comments are not bitwise operations.
+
+Review possible hits on added lines with `git diff -U0 main -- '*.go' | rg '^\+[^+].*(<<|>>|\^| & | \| )'`.
+
 ## Go tests
 
 **Files:** `internal/**/*_test.go`

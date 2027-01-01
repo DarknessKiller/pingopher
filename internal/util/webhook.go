@@ -25,9 +25,11 @@ func SendJSONWebhook(webhookURL string, payload any) error {
 	}
 
 	var lastErr error
+	retryDelay := time.Second
 	for attempt := range maxWebhookRetries + 1 {
 		if attempt > 0 {
-			time.Sleep(time.Second << attempt)
+			retryDelay *= 2
+			time.Sleep(retryDelay)
 		}
 
 		resp, err := webhookClient.Post(webhookURL, "application/json", bytes.NewReader(data))

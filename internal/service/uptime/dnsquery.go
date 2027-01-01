@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"strconv"
@@ -21,7 +22,7 @@ import (
 const (
 	dnsQueryTimeout = 2 * time.Second
 	maxCNAMELinks   = 8
-	maxDNSTTL       = (1<<32 - 1) * time.Second
+	maxDNSTTL       = math.MaxUint32 * time.Second
 )
 
 type dnsRecord struct {
