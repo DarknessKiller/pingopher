@@ -55,7 +55,7 @@ For TCP/UDP/ping, a check is `up` when the probe succeeds and `down` otherwise; 
 
 ## Getting Started
 
-> **Security:** Pingopher has no built-in authentication. The default Compose port is bound to `127.0.0.1`. For remote access, put both the dashboard and API behind an authenticated reverse proxy that preserves the request `Host`. Do not publish the app port directly.
+> **Security:** Pingopher has no built-in authentication. Compose publishes port `8080` on all host interfaces. Restrict direct access to trusted networks. For public access, bind the port to `127.0.0.1` or remove the host port mapping, and put both the dashboard and API behind an authenticated reverse proxy that preserves the request `Host`.
 
 ### Prerequisites
 
